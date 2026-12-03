@@ -383,6 +383,75 @@ signedIn(false);if(token){signedIn(true);loadQueue()}
 </script></body></html>"""
 
 
+DATABASE_PRESENTATION_SCRIPT = r"""<style>
+.designation-details{margin-top:5px}
+.designation-details>summary,.designation-item>summary{color:var(--accent);cursor:pointer;font-size:13px}
+.designation-details ol{margin:6px 0 6px 18px;padding:0}
+.designation-details li{margin:6px 0}
+.designation-item{background:var(--surface-2);border-radius:6px;padding:5px 8px}
+.designation-item p{margin:6px 0 0;font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+</style><script>
+(() => {
+  const compactDesignations = () => {
+    for (const label of document.querySelectorAll('#app dl.kv dt')) {
+      if (label.textContent.trim() !== 'Designated, not yet approved') continue;
+      const value = label.nextElementSibling;
+      if (!value || value.dataset.designationsCompact === 'true') continue;
+      const names = Array.from(value.childNodes)
+        .filter(node => node.nodeType === Node.TEXT_NODE)
+        .map(node => node.textContent).join('').trim().split('; ').filter(Boolean);
+      if (!names.length) continue;
+      const records = Array.from(value.querySelectorAll('a.src')).map(link => link.cloneNode(true));
+      value.dataset.designationsCompact = 'true';
+      value.replaceChildren();
+
+      const count = document.createElement('span');
+      count.textContent = `${names.length} designated ${names.length === 1 ? 'substance' : 'substances'} · not approved`;
+      value.append(count);
+
+      const disclosure = document.createElement('details');
+      disclosure.className = 'designation-details';
+      const disclosureLabel = document.createElement('summary');
+      disclosureLabel.textContent = 'View substance details';
+      disclosure.append(disclosureLabel);
+
+      const list = document.createElement('ol');
+      names.forEach((name, index) => {
+        const item = document.createElement('li');
+        const detail = document.createElement('details');
+        detail.className = 'designation-item';
+        const itemLabel = document.createElement('summary');
+        itemLabel.textContent = `Substance ${index + 1} · show full name`;
+        const fullName = document.createElement('p');
+        const caption = document.createElement('b');
+        caption.textContent = 'Full recorded name: ';
+        fullName.append(caption, document.createTextNode(name));
+        detail.append(itemLabel, fullName);
+        item.append(detail);
+        list.append(item);
+      });
+      disclosure.append(list);
+
+      if (records.length) {
+        const sources = document.createElement('p');
+        sources.className = 'small';
+        const caption = document.createElement('b');
+        caption.textContent = 'Designation records: ';
+        sources.append(caption);
+        records.forEach(link => sources.append(link));
+        disclosure.append(sources);
+      }
+      value.append(disclosure);
+    }
+  };
+  const app = document.getElementById('app');
+  if (!app) return;
+  new MutationObserver(compactDesignations).observe(app, {childList: true, subtree: true});
+  compactDesignations();
+})();
+</script>"""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "RareDiseaseCompendium"
     sys_version = ""
@@ -431,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in {"/", "/database"}:
             if not DB_HTML.exists():
                 return self.send_json({"error": f"Database HTML not found: {DB_HTML}"}, 404)
-            html = DB_HTML.read_text(encoding="utf-8")
+            html = DB_HTML.read_text(encoding="utf-8").replace("</body>", DATABASE_PRESENTATION_SCRIPT + "</body>")
             return self.send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
         if path == "/review-admin":
             return self.send_bytes(REVIEW_ADMIN_HTML.encode("utf-8"), "text/html; charset=utf-8")
