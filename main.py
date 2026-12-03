@@ -18,8 +18,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
-from openrouter import OpenRouter
 from pdfrw import PdfReader
 from pdfrw.buildxobj import pagexobj
 from pdfrw.toreportlab import makerl
@@ -68,6 +66,8 @@ class Region:
     leading: float = 12
     padding: float = 6
     min_font_size: float = 8
+    align: str = "left"
+    valign: str = "top"
 
 
 @dataclass(frozen=True)
@@ -111,19 +111,19 @@ TEMPLATE_SPECS = {
         "Patient Journey.pdf",
         ("Step_1", "Step_2", "Step_3", "Step_4"),
         {
-            "Step_1": Region(108, 1250, 680, 175, 16, 20, 12, 12),
-            "Step_2": Region(108, 910, 680, 175, 16, 20, 12, 12),
-            "Step_3": Region(108, 540, 680, 175, 16, 20, 12, 12),
-            "Step_4": Region(108, 145, 680, 175, 16, 20, 12, 12),
+            "Step_1": Region(120, 1407, 655, 190, 16, 20, 12, 12),
+            "Step_2": Region(120, 1056, 655, 190, 16, 20, 12, 12),
+            "Step_3": Region(120, 662, 655, 190, 16, 20, 12, 12),
+            "Step_4": Region(120, 270, 655, 190, 16, 20, 12, 12),
         },
         None,
-        Region(110, 1580, 570, 120, 22, 26, 10, 15),
-        Region(965, 1200, 265, 285, 9, 11, 8, 7.5),
+        Region(110, 1780, 580, 70, 22, 26, 10, 15, "center", "middle"),
+        Region(110, 1715, 580, 60, 10, 12, 8, 8, "center", "middle"),
         (
-            Region(965, 1200, 265, 285),
-            Region(965, 865, 265, 285),
-            Region(965, 495, 265, 285),
-            Region(965, 110, 265, 285),
+            Region(974, 1370, 260, 264),
+            Region(974, 1020, 260, 264),
+            Region(974, 624, 260, 264),
+            Region(974, 236, 260, 264),
         ),
         "cover",
     ),
@@ -131,10 +131,10 @@ TEMPLATE_SPECS = {
         "largeImageTemplateWithIcons.pdf",
         ("Symptoms", "Treatment", "Complications", "Diagnosis"),
         {
-            "Symptoms": Region(22, 138, 145, 43, 6.2, 7.2, 3, 5.2),
-            "Treatment": Region(180, 138, 145, 43, 6.2, 7.2, 3, 5.2),
-            "Complications": Region(22, 25, 145, 29, 6.2, 7.2, 3, 5.2),
-            "Diagnosis": Region(180, 77, 145, 29, 6.2, 7.2, 3, 5.2),
+            "Symptoms": Region(22, 174, 145, 50, 6.2, 7.2, 3, 5.2),
+            "Treatment": Region(180, 174, 145, 50, 6.2, 7.2, 3, 5.2),
+            "Complications": Region(22, 87, 303, 48, 6.2, 7.2, 3, 5.2),
+            "Diagnosis": Region(22, 26, 303, 45, 6.2, 7.2, 3, 5.2),
         },
         Region(55, 275, 240, 145),
         Region(20, 405, 250, 60, 15, 17, 6, 10),
@@ -148,7 +148,10 @@ class LayoutError(ValueError):
 
 
 def _json_from_response(response: Any) -> dict[str, Any]:
-    content = response.choices[0].message.content
+    if isinstance(response, dict):
+        content = response["choices"][0]["message"]["content"]
+    else:
+        content = response.choices[0].message.content
     if isinstance(content, list):
         content = "".join(part.get("text", "") for part in content)
     content = str(content).strip()
@@ -190,19 +193,55 @@ def _image_label(filename: str) -> str:
     return re.sub(r"\d+", "", stem).replace("_", " ").strip().upper()
 
 
-def _client() -> OpenRouter:
-    load_dotenv(ROOT / ".env")
+class _Chat:
+    def __init__(self, api_key: str, server_url: str, timeout: int):
+        self.api_key, self.server_url, self.timeout = api_key, server_url.rstrip("/"), timeout
+        self.chat = self
+
+    def send(self, **payload: Any) -> dict[str, Any]:
+        from urllib.error import HTTPError, URLError
+        from urllib.request import Request, urlopen
+        request = Request(
+            f"{self.server_url}/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            detail = error.read(1000).decode("utf-8", errors="replace")
+            raise RuntimeError(f"AI service returned HTTP {error.code}: {detail}") from error
+        except URLError as error:
+            raise RuntimeError(f"Could not reach the configured AI service: {error.reason}") from error
+
+
+def _load_local_env() -> None:
+    env_file = ROOT / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+def _client() -> _Chat:
+    _load_local_env()
     api_key = os.environ.get("API_KEY")
     if not api_key:
         raise RuntimeError("API_KEY is not configured in the environment")
-    return OpenRouter(
-        api_key=api_key,
-        server_url=os.environ.get("AI_SERVER_URL", "https://ai.hackclub.com/proxy/v1"),
-        timeout_ms=int(os.environ.get("AI_TIMEOUT_MS", "120000")),
+    return _Chat(
+        api_key,
+        os.environ.get("AI_SERVER_URL", "https://ai.hackclub.com/proxy/v1"),
+        int(os.environ.get("AI_TIMEOUT_MS", "120000")) / 1000,
     )
 
 
-def choose_design(client: OpenRouter, disease: str) -> dict[str, Any]:
+def choose_design(client: _Chat, disease: str, instructions: str = "") -> dict[str, Any]:
     """Ask a vision-capable model to select the design and local assets."""
     inventory = [{"filename": path.name, "data_url": _data_url(path)} for path in sorted(IMAGE_DIR.glob("*.png"))]
     non_legacy_templates = [
@@ -214,6 +253,7 @@ def choose_design(client: OpenRouter, disease: str) -> dict[str, Any]:
     ]
     prompt = {
         "disease": disease,
+        "user_layout_instructions": instructions,
         "preferred_template": preferred_template,
         "templates": [
             {"filename": spec.filename, "sections": spec.sections}
@@ -285,7 +325,7 @@ def choose_design(client: OpenRouter, disease: str) -> dict[str, Any]:
     return plan
 
 
-def generate_content(client: OpenRouter, disease: str, member_org: str, org_data: str, spec: TemplateSpec) -> dict[str, str]:
+def generate_content(client: _Chat, disease: str, member_org: str, org_data: str, spec: TemplateSpec, instructions: str = "", source_context: str = "") -> dict[str, str]:
     if spec.filename == "Patient Journey.pdf":
         keys = ("Title",) + spec.sections
         keys = keys + ("Fact",)
@@ -318,7 +358,8 @@ def generate_content(client: OpenRouter, disease: str, member_org: str, org_data
                 "role": "user",
                 "content": (
                     f"Disease: {disease}\nPatient organization: {member_org}\n"
-                    f"Source website text: {org_data}\n{instruction}\n"
+                    f"Source website text: {org_data}\nDatabase source context: {source_context}\n"
+                    f"User revision instructions (apply only when medically supportable): {instructions}\n{instruction}\n"
                     f"Return exactly these keys: {', '.join(keys)}. "
                     f"{title_instruction} "
                     f"{_content_limit_instruction(spec)} "
@@ -446,6 +487,8 @@ def draw_fitted_text(
         return
     content_width = region.width - (2 * region.padding)
     content_height = region.height - (2 * region.padding)
+    if region.align not in {"left", "center", "right"} or region.valign not in {"top", "middle", "bottom"}:
+        raise LayoutError("Text alignment must be left/center/right and top/middle/bottom")
     size = region.font_size
     while size >= region.min_font_size:
         lines = _wrapped_lines(text, font_name, size, content_width)
@@ -457,12 +500,23 @@ def draw_fitted_text(
             canvas.clipPath(clip, stroke=0, fill=0)
             canvas.setFillColor(HexColor(color))
             canvas.setFont(font_name, size)
+            used_height = len(lines) * leading
+            if region.valign == "top":
+                first_baseline = region.y + region.height - region.padding - leading
+            elif region.valign == "middle":
+                first_baseline = region.y + (region.height + used_height) / 2 - leading
+            else:
+                first_baseline = region.y + region.padding + used_height - leading
             for index, line in enumerate(lines):
-                canvas.drawString(
-                    region.x + region.padding,
-                    region.y + region.height - region.padding - leading * (index + 1),
-                    line,
-                )
+                if region.align == "center":
+                    x = region.x + region.width / 2
+                    canvas.drawCentredString(x, first_baseline - leading * index, line)
+                elif region.align == "right":
+                    x = region.x + region.width - region.padding
+                    canvas.drawRightString(x, first_baseline - leading * index, line)
+                else:
+                    x = region.x + region.padding
+                    canvas.drawString(x, first_baseline - leading * index, line)
             canvas.restoreState()
             return
         size -= 0.5
@@ -650,24 +704,26 @@ def _read_row(row_number: int) -> tuple[str, str, str]:
     return row[1], row[0], row[3]
 
 
-def generate(row_number: int = 29) -> Path:
-    print(f"Request received: generating disease row {row_number}", flush=True)
-    disease, member_org, url = _read_row(row_number)
-    print(f"Disease: {disease}", flush=True)
-    print("Requesting organization source material...", flush=True)
-    org_data = scrape_page(url)
-    print("Source material received.", flush=True)
+def generate_fact_sheet(
+    disease: str,
+    member_org: str = "",
+    org_data: str = "",
+    output_path: Path | None = None,
+    instructions: str = "",
+    source_context: str = "",
+) -> Path:
     client = _client()
     print("Requesting template, color, and image recommendation...", flush=True)
-    design = choose_design(client, disease)
+    design = choose_design(client, disease, instructions)
     print(f"Template selected: {design['template']}", flush=True)
     spec = TEMPLATE_SPECS[design["template"]]
-    output = OUTPUT_DIR / f"{disease}.pdf"
+    output = output_path or OUTPUT_DIR / f"{disease}.pdf"
+    output.parent.mkdir(parents=True, exist_ok=True)
     last_error: Exception | None = None
     for attempt in range(1, MAX_CONTENT_ATTEMPTS + 1):
         print(f"Requesting fact-sheet text (attempt {attempt}/{MAX_CONTENT_ATTEMPTS})...", flush=True)
         try:
-            content = generate_content(client, disease, member_org, org_data, spec)
+            content = generate_content(client, disease, member_org, org_data, spec, instructions, source_context)
             print("Fact-sheet text received. Rendering PDF...", flush=True)
             render_pdf(disease, design, content, output)
             print(f"PDF complete: {output}", flush=True)
@@ -680,6 +736,16 @@ def generate(row_number: int = 29) -> Path:
     raise RuntimeError(
         f"Generation failed after {MAX_CONTENT_ATTEMPTS} attempts: {last_error}"
     ) from last_error
+
+
+def generate(row_number: int = 29) -> Path:
+    print(f"Request received: generating disease row {row_number}", flush=True)
+    disease, member_org, url = _read_row(row_number)
+    print(f"Disease: {disease}", flush=True)
+    print("Requesting organization source material...", flush=True)
+    org_data = scrape_page(url)
+    print("Source material received.", flush=True)
+    return generate_fact_sheet(disease, member_org, org_data)
 
 
 if __name__ == "__main__":

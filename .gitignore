@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Locally generated fact-sheet versions and review metadata
+fact_sheets/store.sqlite
+fact_sheets/store.sqlite-shm
+fact_sheets/store.sqlite-wal
+fact_sheets/generated/

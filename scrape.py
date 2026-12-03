@@ -1,63 +1,62 @@
-import requests
-from bs4 import BeautifulSoup
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
-from urllib.parse import urlparse
-from requests.exceptions import RequestException
+"""Fetch readable page text with the Python standard library."""
 
-def scrape_page(url):
-    
+from __future__ import annotations
+
+import time
+from html.parser import HTMLParser
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+
+class _TextExtractor(HTMLParser):
+    ignored = {"script", "style", "nav", "footer", "header", "noscript", "svg"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.skip_depth = 0
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in self.ignored:
+            self.skip_depth += 1
+        elif not self.skip_depth and tag in {"p", "div", "li", "br", "h1", "h2", "h3", "section"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.ignored and self.skip_depth:
+            self.skip_depth -= 1
+        elif not self.skip_depth and tag in {"p", "div", "li", "br", "h1", "h2", "h3", "section"}:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.skip_depth:
+            self.parts.append(data)
+
+
+def scrape_page(url: str) -> str:
     url = url.strip()
     if not url.startswith(("http://", "https://")):
         url = f"https://{url}"
-
-    parsed_url = urlparse(url)
-    if not parsed_url.netloc:
+    if not urlparse(url).netloc:
         raise ValueError(f"Invalid website URL: {url!r}")
-
-    retry_strategy = Retry(
-        total=4,
-        connect=4,
-        read=4,
-        other=4,
-        backoff_factor=1,
-        status_forcelist=(429, 500, 502, 503, 504),
-        allowed_methods=("GET",),
-        respect_retry_after_header=True,
-    )
-    session = requests.Session()
-    session.mount("https://", HTTPAdapter(max_retries=retry_strategy))
-    session.mount("http://", HTTPAdapter(max_retries=retry_strategy))
-
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/58.0.3029.110 Safari/537.36"
-        ),
-        "Accept": "text/html,application/xhtml+xml",
-    }
-    try:
-        response = session.get(url, headers=headers, timeout=(10, 30))
-    except RequestException as error:
-        # Some sites intermittently reset pooled TLS connections. A fresh
-        # request avoids reusing that connection before reporting the failure.
+    request = Request(url, headers={"User-Agent": "RareDiseaseFactSheets/1.0", "Accept": "text/html,application/xhtml+xml"})
+    last_error = None
+    for attempt in range(3):
         try:
-            response = requests.get(url, headers=headers, timeout=(10, 30))
-        except RequestException as retry_error:
-            raise RuntimeError(f"Could not connect to {url}: {retry_error}") from retry_error
-
-    response.raise_for_status()
-
-    soup = BeautifulSoup(response.text, "html.parser")
-
-    for element in soup(["script", "style", "nav", "footer", "header"]):
-        element.decompose()
-
-    text = soup.get_text(separator="\n")
-
-
-    lines = [line.strip() for line in text.splitlines()]
-    lines = [line for line in lines if line]
-    
-    return "\n".join(lines)
+            with urlopen(request, timeout=25) as response:
+                raw = response.read(2_000_000)
+                charset = response.headers.get_content_charset() or "utf-8"
+            parser = _TextExtractor()
+            parser.feed(raw.decode(charset, errors="replace"))
+            lines = [line.strip() for line in "".join(parser.parts).splitlines()]
+            return "\n".join(line for line in lines if line)[:12000]
+        except HTTPError as error:
+            last_error = error
+            if error.code not in {429, 500, 502, 503, 504}:
+                break
+        except (URLError, TimeoutError, OSError) as error:
+            last_error = error
+        if attempt < 2:
+            time.sleep(attempt + 1)
+    raise RuntimeError(f"Could not retrieve source page: {type(last_error).__name__ if last_error else 'unknown network error'}") from last_error
