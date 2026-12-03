@@ -19,6 +19,21 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
+
+
+def load_runtime_env() -> None:
+    env_file = ROOT / ".env"
+    if not env_file.is_file():
+        return
+    for raw in env_file.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+# Load file-based settings before deriving paths from environment variables.
+load_runtime_env()
 STORE_PATH = Path(os.environ.get("RDC_REVIEW_STORE", ROOT / "fact_sheets" / "store.sqlite")).resolve()
 REVIEW_TOKEN_PATH = Path(
     os.environ.get("RDC_REVIEW_TOKEN_FILE", ROOT / "fact_sheets" / ".review_admin_token")
@@ -174,17 +189,6 @@ def review_admin_token() -> tuple[str, bool]:
     return token, True
 
 
-def load_runtime_env() -> None:
-    env_file = ROOT / ".env"
-    if not env_file.is_file():
-        return
-    for raw in env_file.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-
-
 def authorized_admin(handler: BaseHTTPRequestHandler) -> bool:
     supplied = handler.headers.get("Authorization", "")
     token = supplied.removeprefix("Bearer ").strip()
@@ -301,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
                 parsed_source = urlparse(source_url)
                 if source_url and (parsed_source.scheme not in {"http", "https"} or not parsed_source.hostname):
                     return self.send_json({"error": "Source URL must start with http:// or https://."}, 400)
-                suggestion_id = uuid.uuid4().hex[:12]
+                suggestion_id = uuid.uuid4().hex
                 conn = connect_store()
                 conn.execute(
                     """INSERT INTO review_suggestion

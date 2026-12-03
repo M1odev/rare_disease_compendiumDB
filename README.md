@@ -73,6 +73,12 @@ Admin access currently uses one shared token. Reviewer names are entered by user
 
 Never commit `.env` files, admin tokens, API keys, or other private credentials.
 
+## Production handoff and database updates
+
+This branch is suitable for code review, local evaluation, and a website-team handoff. It is not yet a production deployment package. Before opening the service to the public, the site team should choose persistent storage and backups, put the app behind HTTPS and a managed reverse proxy, and replace the shared admin token with organization-managed accounts and permissions. The built-in rate limit is process-local, so public deployments should also use rate limiting at the proxy or hosting layer.
+
+Marking a suggestion as accepted records an admin decision only. It does not update a disease, drug, company, or trial record. Automatically applying accepted suggestions would need a defined, validated field map to the site's authoritative database, conflict checks, a transaction and audit trail, and a rollback path. The database viewer bundle is generated from a data pipeline, so long-lived corrections should be stored as a reviewed curation/override source that the pipeline applies on rebuild, rather than as edits that a rebuild could erase. Until the website team identifies its database and update process, keep accepted suggestions as reviewed queue records for a person to apply.
+
 ## Tests
 
 Run the workflow tests with:

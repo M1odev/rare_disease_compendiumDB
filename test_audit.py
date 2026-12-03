@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -62,7 +66,32 @@ class AuditHTTPTests(unittest.TestCase):
             },
         )
         self.assertEqual(status, 201)
+        self.assertRegex(result["suggestion_id"], r"^[a-f0-9]{32}$")
         return result["suggestion_id"]
+
+    def test_dotenv_storage_paths_are_loaded_before_path_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            shutil.copyfile(webapp.__file__, root / "webapp.py")
+            store_path = root / "configured-store.sqlite"
+            token_path = root / "private" / "review-token"
+            (root / ".env").write_text(
+                f"RDC_REVIEW_STORE={store_path}\nRDC_REVIEW_TOKEN_FILE={token_path}\n",
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env.pop("RDC_REVIEW_STORE", None)
+            env.pop("RDC_REVIEW_TOKEN_FILE", None)
+            result = subprocess.run(
+                [sys.executable, "-c", "import webapp; print(webapp.STORE_PATH); print(webapp.REVIEW_TOKEN_PATH)"],
+                cwd=root,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            paths = [Path(line) for line in result.stdout.splitlines()]
+            self.assertEqual(paths, [store_path.resolve(), token_path.resolve()])
 
     def test_public_submission_requires_fields_and_rejects_honeypot(self) -> None:
         status, _ = self.request("/api/suggestions", {"entry_id": "ORPHA:1"})
