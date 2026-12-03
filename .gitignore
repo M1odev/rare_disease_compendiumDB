@@ -223,4 +223,6 @@ fact_sheets/store.sqlite-shm
 fact_sheets/store.sqlite-wal
 fact_sheets/.review_admin_token
 fact_sheets/generated/
+# Large source database and generated HTML viewer are supplied separately
+share_v0/
 .env
