@@ -306,29 +306,6 @@ def start_version(record: dict, instructions: str, force: bool = False) -> dict:
     return result
 
 
-DATABASE_BUTTON_SCRIPT = r"""<script>
-(() => {
-  function attachFactSheetLink() {
-    const m = location.hash.match(/^#\/disease\/([^?]+)/);
-    const app = document.getElementById('app');
-    if (!m || !app) return;
-    const heading = app.querySelector('h1');
-    if (!heading || app.querySelector('.generated-factsheet-link')) return;
-    const id = decodeURIComponent(m[1]);
-    const link = document.createElement('a');
-    link.className = 'btn generated-factsheet-link';
-    link.href = '/fact-sheets/' + encodeURIComponent(id);
-    link.textContent = 'View generated fact sheet';
-    link.style.display = 'inline-block'; link.style.margin = '10px 0 4px';
-    heading.insertAdjacentElement('afterend', link);
-  }
-  addEventListener('hashchange', () => setTimeout(attachFactSheetLink, 0));
-  const observer = new MutationObserver(attachFactSheetLink);
-  addEventListener('DOMContentLoaded', () => { const app = document.getElementById('app'); if(app) observer.observe(app,{childList:true,subtree:true}); attachFactSheetLink(); });
-})();
-</script>"""
-
-
 VIEWER_HTML = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Generated fact sheet</title><style>
@@ -454,7 +431,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in {"/", "/database"}:
             if not DB_HTML.exists():
                 return self.send_json({"error": f"Database HTML not found: {DB_HTML}"}, 404)
-            html = DB_HTML.read_text(encoding="utf-8").replace("</body>", DATABASE_BUTTON_SCRIPT + "</body>")
+            html = DB_HTML.read_text(encoding="utf-8")
             return self.send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
         if path == "/review-admin":
             return self.send_bytes(REVIEW_ADMIN_HTML.encode("utf-8"), "text/html; charset=utf-8")
