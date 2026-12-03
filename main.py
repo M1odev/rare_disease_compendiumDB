@@ -79,6 +79,7 @@ class TemplateSpec:
     title_region: Region | None = None
     fact_region: Region | None = None
     image_regions: tuple[Region, ...] = ()
+    image_fit: str = "contain"
 
 
 def _legacy_regions() -> dict[str, Region]:
@@ -124,6 +125,7 @@ TEMPLATE_SPECS = {
             Region(965, 495, 265, 285),
             Region(965, 110, 265, 285),
         ),
+        "cover",
     ),
     "largeImageTemplateWithIcons.pdf": TemplateSpec(
         "largeImageTemplateWithIcons.pdf",
@@ -418,6 +420,21 @@ def _wrapped_lines(text: str, font_name: str, size: float, width: float) -> list
     return lines
 
 
+def _validate_region(region: Region, page_width: float, page_height: float, name: str) -> None:
+    if region.width <= 0 or region.height <= 0:
+        raise LayoutError(f"{name} must have positive dimensions")
+    if (
+        region.x < 0
+        or region.y < 0
+        or region.x + region.width > page_width
+        or region.y + region.height > page_height
+    ):
+        raise LayoutError(
+            f"{name} ({region.x}, {region.y}, {region.width}, {region.height}) "
+            f"falls outside page ({page_width}, {page_height})"
+        )
+
+
 def draw_fitted_text(
     canvas: Canvas,
     text: str,
@@ -434,6 +451,10 @@ def draw_fitted_text(
         lines = _wrapped_lines(text, font_name, size, content_width)
         leading = max(size + 1, region.leading * size / region.font_size)
         if len(lines) * leading <= content_height:
+            canvas.saveState()
+            clip = canvas.beginPath()
+            clip.rect(region.x, region.y, region.width, region.height)
+            canvas.clipPath(clip, stroke=0, fill=0)
             canvas.setFillColor(HexColor(color))
             canvas.setFont(font_name, size)
             for index, line in enumerate(lines):
@@ -442,6 +463,7 @@ def draw_fitted_text(
                     region.y + region.height - region.padding - leading * (index + 1),
                     line,
                 )
+            canvas.restoreState()
             return
         size -= 0.5
     raise LayoutError(
@@ -450,20 +472,51 @@ def draw_fitted_text(
     )
 
 
-def _draw_image(canvas: Canvas, path: Path, region: Region) -> None:
+def _image_geometry(
+    source_width: float,
+    source_height: float,
+    region: Region,
+    fit: str,
+) -> tuple[float, float, float, float]:
+    if source_width <= 0 or source_height <= 0:
+        raise LayoutError("Image has invalid dimensions")
+    if fit not in {"contain", "cover"}:
+        raise LayoutError(f"Unknown image fit mode: {fit}")
+    scale = (
+        min(region.width / source_width, region.height / source_height)
+        if fit == "contain"
+        else max(region.width / source_width, region.height / source_height)
+    )
+    draw_width = source_width * scale
+    draw_height = source_height * scale
+    return (
+        region.x + (region.width - draw_width) / 2,
+        region.y + (region.height - draw_height) / 2,
+        draw_width,
+        draw_height,
+    )
+
+
+def _draw_image(canvas: Canvas, path: Path, region: Region, fit: str = "contain") -> None:
     with Image.open(path) as image:
         image.verify()
     with Image.open(path) as image:
         source_width, source_height = image.size
-    if source_width <= 0 or source_height <= 0:
-        raise LayoutError(f"Image has invalid dimensions: {path.name}")
-    scale = min(region.width / source_width, region.height / source_height)
-    draw_width = source_width * scale
-    draw_height = source_height * scale
-    x = region.x + (region.width - draw_width) / 2
-    y = region.y + (region.height - draw_height) / 2
-    if x < region.x or y < region.y or x + draw_width > region.x + region.width or y + draw_height > region.y + region.height:
+    x, y, draw_width, draw_height = _image_geometry(
+        source_width, source_height, region, fit
+    )
+    if fit == "contain" and (
+        x < region.x
+        or y < region.y
+        or x + draw_width > region.x + region.width
+        or y + draw_height > region.y + region.height
+    ):
         raise LayoutError(f"Image placement escaped slot for {path.name}")
+    if fit == "cover":
+        canvas.saveState()
+        clip = canvas.beginPath()
+        clip.rect(region.x, region.y, region.width, region.height)
+        canvas.clipPath(clip, stroke=0, fill=0)
     canvas.drawImage(
         ImageReader(str(path)),
         x,
@@ -473,6 +526,8 @@ def _draw_image(canvas: Canvas, path: Path, region: Region) -> None:
         preserveAspectRatio=True,
         mask="auto",
     )
+    if fit == "cover":
+        canvas.restoreState()
 
 
 def _draw_image_label(canvas: Canvas, label: str) -> None:
@@ -500,6 +555,20 @@ def render_pdf(disease: str, design: dict[str, Any], content: dict[str, str], ou
     output_path.parent.mkdir(parents=True, exist_ok=True)
     canvas = Canvas(str(output_path), pagesize=(width, height))
     canvas.doForm(makerl(canvas, pagexobj(template)))
+
+    regions: list[tuple[str, Region]] = list(spec.regions.items())
+    if spec.title_region:
+        regions.append(("Title", spec.title_region))
+    if spec.fact_region:
+        regions.append(("Fact", spec.fact_region))
+    if spec.image_region:
+        regions.append(("Image", spec.image_region))
+    regions.extend(
+        (f"Image_{index + 1}", region)
+        for index, region in enumerate(spec.image_regions)
+    )
+    for name, region in regions:
+        _validate_region(region, width, height, name)
 
     canvas.saveState()
     canvas.setFillColor(HexColor(design["overlay_hex"]))
@@ -531,7 +600,7 @@ def render_pdf(disease: str, design: dict[str, Any], content: dict[str, str], ou
                 f"received {len(selected)}"
             )
         for item, region in zip(selected, image_regions):
-            _draw_image(canvas, IMAGE_DIR / item["filename"], region)
+            _draw_image(canvas, IMAGE_DIR / item["filename"], region, spec.image_fit)
     elif selected and not image_regions:
         raise LayoutError(f"{spec.filename} does not have image regions")
 

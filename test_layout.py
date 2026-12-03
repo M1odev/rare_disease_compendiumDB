@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pdfrw import PdfReader
 
-from main import IMAGE_DIR, TEMPLATE_SPECS, LayoutError, render_pdf
+from main import IMAGE_DIR, TEMPLATE_SPECS, LayoutError, Region, _image_geometry, _validate_region, render_pdf
 
 
 class LayoutTests(unittest.TestCase):
@@ -81,6 +81,26 @@ class LayoutTests(unittest.TestCase):
 
     def test_image_library_is_present(self):
         self.assertTrue(any(IMAGE_DIR.glob("*.png")))
+
+    def test_cover_geometry_fills_and_crops_image_slot(self):
+        region = Region(965, 1200, 265, 285)
+        x, y, width, height = _image_geometry(1000, 100, region, "cover")
+        self.assertEqual(height, region.height)
+        self.assertGreater(width, region.width)
+        self.assertLess(x, region.x)
+        self.assertGreater(x + width, region.x + region.width)
+
+    def test_contain_geometry_stays_inside_image_slot(self):
+        region = Region(55, 275, 240, 145)
+        x, y, width, height = _image_geometry(1000, 100, region, "contain")
+        self.assertGreaterEqual(x, region.x)
+        self.assertGreaterEqual(y, region.y)
+        self.assertLessEqual(x + width, region.x + region.width)
+        self.assertLessEqual(y + height, region.y + region.height)
+
+    def test_region_outside_page_is_rejected(self):
+        with self.assertRaises(LayoutError):
+            _validate_region(Region(0, 450, 10, 30), 351.75, 472.5, "bad")
 
 
 if __name__ == "__main__":
