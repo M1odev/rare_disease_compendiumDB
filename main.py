@@ -22,7 +22,7 @@ file = open("alliance_data.csv", "r")
 
 reader = csv.reader(file)
 data_obj = list(reader)
-row = data_obj[46]
+row = data_obj[13]
 print(row[1])
 
 disease_name = row[1]
