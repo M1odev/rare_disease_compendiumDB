@@ -500,7 +500,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in {"/", "/database"}:
             if not DB_HTML.exists():
                 return self.send_json({"error": f"Database HTML not found: {DB_HTML}"}, 404)
-            html = DB_HTML.read_text(encoding="utf-8").replace("</body>", DATABASE_PRESENTATION_SCRIPT + "</body>")
+            html = DB_HTML.read_text(encoding="utf-8")
+            html = html.replace('<a class="btn" href="/review-admin">Admin sign in</a>', '<a href="/review-admin">Admin sign in</a>')
+            html = html.replace("</body>", DATABASE_PRESENTATION_SCRIPT + "</body>")
             return self.send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
         if path == "/review-admin":
             return self.send_bytes(REVIEW_ADMIN_HTML.encode("utf-8"), "text/html; charset=utf-8")
