@@ -1,6 +1,6 @@
 # Rare Disease Record Review Inbox
 
-A small Python web application for collecting proposed corrections to rare-disease records and routing them to a human review queue. Submitters provide the record, field, proposed value, supporting context, and optionally a source URL or contact email.
+A small Python web application for exploring the rare diasease database and collecting proposed corrections to rare-disease records and routing them to a human review queue. Submitters provide the record, field, proposed value, supporting context, and optionally a source URL or contact email.
 
 Suggestions are stored separately from the source database. Accepting a suggestion records the review decision; it does not automatically change any source record.
 
