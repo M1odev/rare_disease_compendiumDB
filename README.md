@@ -1,112 +1,155 @@
-# Fact sheet automation and rare-disease compendium
+# Rare Disease Compendium and Fact Sheet Generator
 
-One Python web app serves the database viewer, review request form, admin review queue, and generated fact-sheet viewer. Suggestions and generated-sheet history share one persistent SQLite store. Suggested edits remain pending until an administrator reviews them; they do not change source database records automatically.
+A Python application for exploring a rare-disease database, collecting suggested record corrections for human review, and generating illustrated fact-sheet PDFs from database entries.
 
-## Run locally
+The application keeps review suggestions and generated-sheet history in a companion SQLite store. A suggestion decision does not edit the source disease database. Fact-sheet human-review status is tracked separately from database review.
 
-From this folder, create a virtual environment and install the app's Python packages (skip the first command if `.venv` already exists):
+## Features
+
+- Browse the rare-disease database through its bundled HTML viewer
+- Submit proposed corrections with a rationale, optional source URL, and optional contact email
+- Review suggestions in a token-protected admin queue
+- Generate a fact-sheet PDF from a database entry using an AI text and vision service
+- Select among PDF templates and local medical illustrations
+- Save generated versions and view their history
+- Regenerate a sheet with additional instructions
+- Record whether a generated sheet has received human review
+- Keep deterministic PDF layout safeguards and renderer tests
+- Run locally with Python or as a single-container Docker Compose service
+
+## Application flow
+
+1. The browser loads the database viewer and reads disease data from the source SQLite database.
+2. Visitors may submit suggested updates. Suggestions are saved as pending review records and do not alter the source database.
+3. A reviewer signs in with the admin token and records a decision, note, and reviewer-entered name.
+4. A user can request a fact sheet for a disease. The generator combines database context, available organization information, AI-generated content, a selected template, and local images to create a PDF.
+5. Generated PDFs and version metadata are stored separately from the source database. A reviewer can mark a generated version as human-reviewed.
+
+## Architecture
+
+| File or directory | Purpose |
+| --- | --- |
+| `webapp.py` | HTTP server, database viewer integration, review API and queue, fact-sheet viewer, generation jobs, and PDF delivery |
+| `main.py` | AI-assisted content generation, template selection, and deterministic PDF rendering |
+| `scrape.py` | Fetches and extracts readable text from organization source pages |
+| `templates/` | PDF layouts used by the renderer |
+| `images/` | Local illustrations available to the generator |
+| `alliance_data.csv` | Input data used by the standalone generator command |
+| `test_layout.py` | Deterministic PDF renderer tests |
+| `share_v0/` | Expected location for the source database and database-viewer HTML; large working data files are not committed |
+| `fact_sheets/` | Runtime review store, generated PDFs, and local admin-token file; runtime data is excluded from Git |
+| `Dockerfile`, `compose.yaml` | Single-server container setup |
+
+The web server uses Python's standard-library `ThreadingHTTPServer`. The source disease database is opened read-only. Review suggestions, sheet-version metadata, and generated PDFs are kept in separate writable storage.
+
+## Requirements
+
+- Python 3.10 or newer
+- Packages listed in `requirements.txt`: `pdfrw`, `Pillow`, and `reportlab`
+- A compatible AI service and API key for fact-sheet generation
+- The source disease database and database-viewer HTML files
+
+The repository includes generator code, templates, and image assets. It does not include the large, data-specific files `share_v0/data/rare_disease_db.sqlite` or `share_v0/RareDiseaseDB.html`. Obtain the approved project data separately and place it in `share_v0/`, or set `RDC_DISEASE_DB` and `RDC_DATABASE_HTML` to their locations.
+
+## Quick start
+
+### Windows PowerShell
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe webapp.py
+Copy-Item .env.example .env
 ```
 
-Open <http://127.0.0.1:8001/>. The **Review requests** tab contains the public form; **Admin sign in** opens the review queue on the same server. On first startup, the server prints an admin token and saves it in `fact_sheets/.review_admin_token`. Keep the token private. If port 8001 is already in use, use `.\.venv\Scripts\python.exe webapp.py --port 8002`.
+Add your AI service key to the local `.env` file. Set `RDC_REVIEW_ADMIN_TOKEN` there if you want a fixed token; otherwise, the local server creates and prints one on first startup.
 
-The source database defaults to `share_v0/data/rare_disease_db.sqlite`. Requests, fact-sheet version metadata, and review decisions are stored in `fact_sheets/store.sqlite`; generated PDFs are stored in `fact_sheets/generated/`. These files must remain on writable, persistent local storage.
-
-## Sharing the prototype with the website team
-
-Treat this as a working prototype for review and integration planning. The website team should choose the production architecture after confirming what the organization already runs, who owns hosting and data, and what security and accessibility requirements apply. A public demo deployment is not required before that conversation.
-
-For a live local demo, start the app from this folder in PowerShell:
+Start the app:
 
 ```powershell
 .\.venv\Scripts\python.exe webapp.py
 ```
 
-Then open <http://127.0.0.1:8001/>. The database viewer, public review-request form, admin review queue, generated fact-sheet viewer, and regeneration controls are served by this one app. Keep the terminal open during the demo and press Ctrl+C to stop it. The app prints the review admin token on first startup and stores it under `fact_sheets/.review_admin_token`; share the token only with intended reviewers through a private channel.
+Open `http://127.0.0.1:8001/`. The database viewer contains the review-request form and disease entries with fact-sheet controls. The admin queue is available from Admin sign in.
 
-When handing the work to the website team, share the repository or a review branch and the local demo instructions. Explain that the current prototype:
+### macOS and Linux
 
-- Uses Python's built-in `ThreadingHTTPServer` for its HTTP server and Python code for fact-sheet generation.
-- Reads the source disease database from SQLite at `share_v0/data/rare_disease_db.sqlite` by default.
-- Writes review requests, review decisions, and fact-sheet version metadata to `fact_sheets/store.sqlite` and generated PDFs under `fact_sheets/generated/`.
-- Calls the configured AI service when a fact sheet is generated. The server needs `API_KEY`; optional model and endpoint settings are documented below.
-- Includes a Docker Compose setup for running the complete app on one server behind an HTTPS reverse proxy. It is a deployment starting point, not a deployment to the organization's infrastructure.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+```
 
-Never include `.env`, an API key, the admin token, or private credentials in a shared branch, screenshots, or public demo. The example environment file is safe to share; the real `.env` is not.
+Add your AI service key to `.env`, then run:
 
-Ask the website team to confirm:
+```sh
+python webapp.py
+```
 
-1. Which site platform, frontend framework, backend language/framework, and hosting environment they use, and which team owns each part.
-2. Whether they prefer a link to a separately hosted feature, an embedded or API-connected service, or a feature built directly into the existing site.
-3. Where persistent database records and generated PDFs should live, how backups and retention work, and who will maintain them.
-4. How sign-in and reviewer identity should work. The prototype currently uses one shared admin token; reviewer names are entered by users and are not independently verified. Production access may need the organization's identity provider or SSO.
-5. How the AI service and its secret should be approved, configured, monitored, and paid for, and what privacy or data-handling review is required.
-6. Who will own deployment, the public URL, security review, accessibility review, monitoring, and ongoing support.
+## Generate a fact sheet from the command line
 
-## Choosing an integration approach
+The web application can generate a sheet from a disease entry. A standalone command is also available:
 
-Python is a common choice for web backends: frameworks such as [Django](https://docs.djangoproject.com/en/stable/) and [FastAPI](https://fastapi.tiangolo.com/) are used to build production web applications and APIs. The important question is whether this particular Python service fits the organization's hosting and integration model. The current prototype uses Python's small built-in HTTP server rather than a full web framework, and it expects writable local files for SQLite and generated PDFs. Those assumptions can work for a self-contained service on one server, as the included Docker setup describes. If the organization's site uses a different stack, the feature may still be linked or integrated through an API, but the team would need to decide whether to keep this as a separate Python service or adapt/rebuild it to fit their platform. Hosting it on a serverless platform would also require replacing or moving its persistent SQLite and PDF storage.
+```powershell
+.\.venv\Scripts\python.exe main.py --row 19
+```
 
-You can make an initial public check with a technology lookup such as [Wappalyzer](https://www.wappalyzer.com/lookup/) or [BuiltWith](https://builtwith.com/), and by looking at the site's page source and browser developer tools (Network tab, response headers, and loaded scripts). These checks can reveal visible frontend frameworks, content-management systems, analytics, and hosting clues. They usually cannot prove which backend language or private infrastructure the site uses: a proxy, CDN, or managed platform may hide those details, and a site may not expose detectable technology at all. Treat the results as clues, then ask the website team to confirm the stack and supported integration path. If you know the public site URL, it can be inspected for these public clues before the handoff.
+The `--row` option is a zero-based row index in `alliance_data.csv` (excluding the header). The command needs the AI service configured and a reachable organization source URL for the selected row.
 
-## Deploy on one server
+## Configuration
 
-The included Docker Compose setup runs the complete application in one container and exposes it only on the server's loopback interface. This allows an HTTPS reverse proxy on the same machine to handle public or company-network traffic.
+The application loads settings from the process environment and the local `.env` file.
 
-1. Deploy a clean checkout and the `share_v0` directory to the server's local disk. Avoid OneDrive, NFS, and other synchronized/network folders for SQLite data.
-2. Create the server environment file and set its secrets:
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `API_KEY` | None | Required for fact-sheet generation |
+| `AI_SERVER_URL` | `https://ai.hackclub.com/proxy/v1` | OpenAI-compatible AI service endpoint |
+| `AI_TEXT_MODEL` | Generator default | Text-generation model |
+| `AI_VISION_MODEL` | Generator default | Vision-capable model used for design selection |
+| `AI_TIMEOUT_MS` | `120000` | AI request timeout |
+| `RDC_DISEASE_DB` | `share_v0/data/rare_disease_db.sqlite` | Source SQLite database |
+| `RDC_DATABASE_HTML` | `share_v0/RareDiseaseDB.html` | HTML database viewer |
+| `RDC_FACT_SHEET_STORE` | `fact_sheets/store.sqlite` | Review and generated-version metadata |
+| `RDC_PDF_ROOT` | `fact_sheets/generated` | Generated PDF directory |
+| `RDC_REVIEW_TOKEN_FILE` | `fact_sheets/.review_admin_token` | Local admin-token file |
+| `RDC_REVIEW_ADMIN_TOKEN` | Generated locally when unset | Admin token; required for production binding |
+| `RDC_HOST` | `127.0.0.1` | Server bind address |
+| `RDC_PORT` | `8001` | Server port |
+| `RDC_ENV` | `development` | Set to `production` to enable production binding checks |
+| `RDC_TRUSTED_PROXY` | Empty | Trusted proxy addresses for forwarded client IPs |
 
-   ```sh
-   cp .env.example .env
-   ```
+Keep `.env` private and out of Git. For non-localhost binding, use `RDC_ENV=production` and configure an admin token of at least 32 characters. See `compose.yaml` for the single-server container configuration.
 
-   Set `API_KEY` for fact-sheet generation and set `RDC_REVIEW_ADMIN_TOKEN` to a random secret of at least 32 characters. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Never commit `.env`.
+## Data and output
 
-3. Ensure the persistent `fact_sheets` directory is writable by container user ID `10001` on Linux:
+- The app reads the source disease database without modifying it.
+- Review suggestions and decisions are stored in `fact_sheets/store.sqlite`.
+- Fact-sheet version metadata is stored in the same companion database.
+- Generated PDFs are written under `fact_sheets/generated/`.
+- Keep the SQLite database and output directory on persistent writable storage and back them up.
+- The review queue and fact-sheet history are separate from the source disease data.
 
-   ```sh
-   mkdir -p fact_sheets
-   sudo chown -R 10001:10001 fact_sheets
-   ```
+Generated medical information should be checked by a qualified human before it is shared. The app tracks human-review status for each generated sheet; this does not verify the reviewer's identity or certify the content.
 
-4. Build and start the app:
+## Running with Docker Compose
 
-   ```sh
-   docker compose up -d --build
-   docker compose logs -f compendium
-   ```
+The Compose setup runs the application in one container and binds the published port to host loopback (`127.0.0.1:8001`). It mounts `share_v0/` read-only and persists review data and generated PDFs under `fact_sheets/`.
 
-   The app listens on `127.0.0.1:8001` on the host. `docker compose ps` reports health through `/healthz`. Configure the host's HTTPS reverse proxy to forward your chosen domain to `127.0.0.1:8001`; `Caddyfile.example` is a starter config for Caddy's automatic TLS. Point the domain's DNS at the server first. Do not expose port 8001 directly to the public internet.
+Configure `.env`, then run:
 
-5. Back up the `fact_sheets` directory and the source database regularly. It contains the review queue, sheet versions, PDFs, and the local admin token file if environment-based token configuration is not used.
+```sh
+docker compose up -d --build
+docker compose logs -f compendium
+```
 
-The app limits unauthenticated suggestions and fact-sheet generations per client address and limits concurrent PDF generation. If using a reverse proxy, configure it to replace `X-Forwarded-For` and set `RDC_TRUSTED_PROXY` to the proxy's address so limits use the real client address. The rate limits are in-memory and reset when the app restarts; enforce additional limits at the proxy for public deployments.
+Place an HTTPS reverse proxy in front of the local service for remote access. Do not expose the application port directly to the public internet. See `Caddyfile.example` for a starter Caddy configuration.
 
-For production, set `RDC_ENV=production` and provide `RDC_REVIEW_ADMIN_TOKEN` in the environment. The app refuses non-localhost binding without production mode and a 32-character admin token. The admin token is sent only in an authorization header and is not stored in browser local storage after sign-out.
+## Tests
 
-Admin access currently uses one shared token; each decision records the reviewer's entered name, but that name is not independently verified. If your organization requires per-person identity and access revocation, connect its SSO/identity provider before opening the service to a wider audience.
-
-## Generation configuration
-
-Fact-sheet generation uses `API_KEY` and optional `AI_SERVER_URL`, `AI_TEXT_MODEL`, `AI_VISION_MODEL`, and `AI_TIMEOUT_MS` environment settings. Generation requires the AI service to be reachable from the server. The app loads `.env` at startup without printing its values.
-
-## Layout safeguards
-
-- Every template has explicit text and image regions.
-- Text regions include internal padding and a readable minimum font size.
-- Wrapping splits unusually long medical terms instead of allowing them to escape a box.
-- Content that cannot fit at the minimum size raises `LayoutError`, allowing generation to retry rather than silently producing unreadable output.
-- Images preserve their source aspect ratio, are centered inside their slot, and are rejected if their calculated bounds escape the slot.
-- A template rejects more images than it has assigned slots.
-
-## Renderer validation
-
-Run deterministic renderer checks without calling the AI service:
+Run deterministic renderer tests without calling the AI service:
 
 ```powershell
 python -m unittest discover -s . -p "test_*.py" -v
 ```
+
+The tests cover template rendering, image placement, long-word wrapping, and rejection of content that cannot fit safely.
