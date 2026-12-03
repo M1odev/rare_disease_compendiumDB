@@ -1,42 +1,84 @@
-# User auditing system
+# Rare Disease Record Review Inbox
 
-This branch contains the user suggestion and reviewer workflow. Visitors can submit proposed corrections to a rare-disease record; administrators can review, accept, reject, or return them to the pending queue. A decision is recorded for audit purposes and does not automatically edit the source database.
+A small Python web application for collecting proposed corrections to rare-disease records and routing them to a human review queue. Submitters provide the record, field, proposed value, supporting context, and optionally a source URL or contact email.
 
-## Run locally
+Suggestions are stored separately from the source database. Accepting a suggestion records the review decision; it does not automatically change any source record.
 
-The service uses Python's standard library and needs no third-party packages. From this folder, run:
+## Features
+
+- Public suggestion form with input validation
+- Admin queue to view, accept, reject, or return suggestions to pending
+- Review notes, reviewer-entered names, and decision timestamps
+- SQLite persistence for the queue
+- Admin token authentication
+- Request-size limits, a honeypot field, and an in-memory rate limit
+- Health endpoint for monitoring
+
+## How it works
+
+The app uses Python's standard-library HTTP server. The public form and admin queue are served by the same process. Suggestions and review decisions are saved in a local SQLite database. The app does not need the disease database to collect submissions and does not write to it.
+
+| File | Purpose |
+| --- | --- |
+| `webapp.py` | HTTP server, form pages, API endpoints, token handling, and SQLite storage |
+| `test_audit.py` | End-to-end tests for the suggestion and review workflow |
+| `fact_sheets/store.sqlite` | Runtime database created when the app starts; excluded from Git |
+
+## Quick start
+
+Requirements: Python 3.10 or newer. No third-party Python packages are required.
+
+From this directory, start the server:
 
 ```powershell
 python webapp.py
 ```
 
-Open <http://127.0.0.1:8001/> to submit a suggestion. Open <http://127.0.0.1:8001/review-admin> to sign in and review the queue. On first startup, the server prints a review admin token and stores it in `fact_sheets/.review_admin_token`. Keep the token private. Press Ctrl+C in the terminal to stop the server.
+Open `http://127.0.0.1:8001/` to submit a suggestion. Open `http://127.0.0.1:8001/review-admin` to sign in and review the queue. On first startup, the server prints an admin token and saves it in `fact_sheets/.review_admin_token`. Keep the token private. Press Ctrl+C in the terminal to stop the server.
 
-The app stores review requests and decisions in `fact_sheets/store.sqlite`. These local state files are ignored by Git and should be kept on persistent storage. A clean checkout creates the folder and database when the service starts.
+Set the listening address and port with `RDC_HOST` and `RDC_PORT`, or pass `--host` and `--port` command-line options.
 
-## What this prototype does
+## API
 
-- Collects a record type and identifier, field name, suggested value, rationale, optional source URL, and optional contact email.
-- Saves each suggestion in a pending queue.
-- Requires an admin token to view the queue or record a decision.
-- Records reviewer-entered names, notes, decision status, and timestamps.
-- Applies basic input limits, a honeypot field, and an in-memory per-address request limit.
-- Does not edit the source disease database or generate fact sheets.
+| Method and path | Purpose | Access |
+| --- | --- | --- |
+| `POST /api/suggestions` | Submit a suggestion as JSON | Public |
+| `GET /api/admin/suggestions` | List submissions, pending items first | Admin bearer token |
+| `POST /api/admin/suggestions/{suggestion_id}` | Record a decision and reviewer note | Admin bearer token |
+| `GET /healthz` | Check that the service and store respond | Public |
 
-Admin access currently uses one shared token. Reviewer names are entered by users and are not independently verified. Before wider use, the site team should decide on their identity provider/SSO, hosting, persistent storage, backup, retention, accessibility, and monitoring requirements.
+Admin requests use the `Authorization: Bearer <token>` header. Decision status is `accepted`, `rejected`, or `pending`. These decisions are workflow records and do not update an external database.
 
-## Website integration handoff
+## Configuration
 
-The public website can send JSON submissions to `POST /api/suggestions`. An admin client can use `GET /api/admin/suggestions` and `POST /api/admin/suggestions/{suggestion_id}` with an `Authorization: Bearer <token>` header. The health endpoint is `GET /healthz`.
+All settings are optional for a local run.
 
-The website team should confirm whether they want to link to this service, call it through an API, or rebuild the form and review pages inside their existing platform. This service is deliberately independent of a particular website framework and does not need access to the full disease database to record suggestions. They can connect accepted decisions to their data review process after confirming how that process works.
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RDC_HOST` | `127.0.0.1` | Address to bind the server |
+| `RDC_PORT` | `8001` | Port to bind the server |
+| `RDC_REVIEW_STORE` | `fact_sheets/store.sqlite` | Path to the persistent review database |
+| `RDC_REVIEW_TOKEN_FILE` | `fact_sheets/.review_admin_token` | Path used to save a locally generated admin token |
+| `RDC_REVIEW_ADMIN_TOKEN` | Generated locally when unset | Admin token supplied by the environment |
+| `RDC_ENV` | `development` | Set to `production` to enable non-localhost binding checks |
+| `RDC_TRUSTED_PROXY` | Empty | Trusted proxy addresses for forwarded client IPs |
 
-Never commit `.env`, review tokens, API keys, or private credentials. For production, set `RDC_ENV=production` and configure `RDC_REVIEW_ADMIN_TOKEN` with at least 32 characters. The server refuses non-localhost binding without that production setting and token. If using a reverse proxy, set `RDC_TRUSTED_PROXY` only to the proxy addresses that are allowed to supply `X-Forwarded-For`.
+For non-localhost binding, set `RDC_ENV=production` and provide an `RDC_REVIEW_ADMIN_TOKEN` of at least 32 characters. If the service is behind a proxy, only list proxy addresses you control in `RDC_TRUSTED_PROXY`.
+
+## Data and access notes
+
+The review store is separate from any disease database and should live on persistent storage if submissions need to survive restarts. Back it up and apply the organization's retention rules.
+
+Admin access currently uses one shared token. Reviewer names are entered by users and are not independently verified. The suggestion rate limit is held in memory and resets when the server restarts. These are prototype-level controls; wider use should include an organization-managed identity system and deployment controls.
+
+Never commit `.env` files, admin tokens, API keys, or other private credentials.
 
 ## Tests
 
-Run the auditing workflow tests with:
+Run the workflow tests with:
 
 ```powershell
 python -m unittest discover -s . -p "test_audit.py" -v
 ```
+
+The tests start a temporary localhost server and use temporary SQLite and token files.
