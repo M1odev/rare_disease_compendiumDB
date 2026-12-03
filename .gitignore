@@ -221,4 +221,6 @@ __marimo__/
 fact_sheets/store.sqlite
 fact_sheets/store.sqlite-shm
 fact_sheets/store.sqlite-wal
+fact_sheets/.review_admin_token
 fact_sheets/generated/
+.env

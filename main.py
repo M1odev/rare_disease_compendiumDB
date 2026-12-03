@@ -750,7 +750,7 @@ def generate(row_number: int = 29) -> Path:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate a rare-disease fact sheet PDF")
-    parser.add_argument("--row", type=int, default=9, help="0-based disease row (header excluded)")
+    parser.add_argument("--row", type=int, default=19, help="0-based disease row (header excluded)")
     args = parser.parse_args()
     try:
         generate(args.row)

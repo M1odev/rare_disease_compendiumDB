@@ -1,0 +1,10 @@
+.git
+.venv
+venv
+__pycache__
+*.py[cod]
+.env
+fact_sheets
+share_v0
+alliance_data.csv
+test_*.py

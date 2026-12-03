@@ -1,0 +1,19 @@
+services:
+  compendium:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RDC_ENV: production
+      RDC_HOST: 0.0.0.0
+      RDC_PORT: 8001
+      RDC_DISEASE_DB: /app/share_v0/data/rare_disease_db.sqlite
+      RDC_DATABASE_HTML: /app/share_v0/RareDiseaseDB.html
+      RDC_FACT_SHEET_STORE: /data/store.sqlite
+      RDC_PDF_ROOT: /data/generated
+      RDC_REVIEW_TOKEN_FILE: /data/.review_admin_token
+    volumes:
+      - ./share_v0:/app/share_v0:ro
+      - ./fact_sheets:/data
+    ports:
+      - "127.0.0.1:8001:8001"

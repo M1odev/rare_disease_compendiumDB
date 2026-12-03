@@ -1,0 +1,5 @@
+# Replace compendium.example.org with a domain whose DNS points to this server.
+compendium.example.org {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8001
+}
