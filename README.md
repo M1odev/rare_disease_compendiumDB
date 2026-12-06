@@ -1,75 +1,56 @@
-# Rare Disease Compendium and Fact Sheet Generator
+# Rare Disease CompendiumDB
 
-A Python application for exploring a rare-disease database, collecting suggested record corrections for human review, and generating illustrated fact-sheet PDFs from database entries.
+Rare Disease CompendiumDB is a Python web application for exploring a rare-disease catalog, collecting proposed record corrections, and creating illustrated fact-sheet PDFs from disease entries. It combines a read-only SQLite source database and browser viewer with a separate review workflow and a PDF generator.
 
-The application keeps review suggestions and generated-sheet history in a companion SQLite store. A suggestion decision does not edit the source disease database. Fact-sheet human-review status is tracked separately from database review.
+Disease records include structured fields such as inheritance, prevalence, age of onset, linked genes and patient organizations, and external reference links.
 
-## Features
+The project is designed to keep source records, community suggestions, and generated fact sheets distinct. Reviewing a suggestion does not automatically change the disease database, and the human-review status on a fact sheet is tracked separately from decisions about database records.
 
-- Browse the rare-disease database through its bundled HTML viewer
-- Submit proposed corrections with a rationale, optional source URL, and optional contact email
-- Review suggestions in a token-protected admin queue
-- Generate a fact-sheet PDF from a database entry using an AI text and vision service
-- Select among PDF templates and local medical illustrations
-- Save generated versions and view their history
-- Regenerate a sheet with additional instructions
-- Record whether a generated sheet has received human review
-- Keep deterministic PDF layout safeguards and renderer tests
-- Run locally with Python or as a single-container Docker Compose service
+## Project features
 
-## Application flow
+- **Disease catalog viewer:** Browse disease records through the HTML database viewer backed by SQLite.
+- **Correction suggestions:** Visitors can suggest a field change for a disease or related record, explain why, and optionally add a source URL and contact email.
+- **Admin review queue:** Reviewers use an admin token to examine suggestions, add a note, and mark them accepted, rejected, or pending. Decisions are recorded for review but do not edit the source database.
+- **Fact-sheet generation:** Generate an illustrated PDF using disease context, optional organization information, and an AI service for content and design choices.
+- **Layouts and illustrations:** The generator selects from PDF layouts and locally stored medical illustrations; rendering and fit checks are handled programmatically.
+- **Version history:** Keep prior generated PDFs and metadata, regenerate with additional instructions, and mark individual versions as human-reviewed.
+- **Local or containerized operation:** Run the web app with Python or use the included Docker Compose configuration.
 
-1. The browser loads the database viewer and reads disease data from the source SQLite database.
-2. Visitors may submit suggested updates. Suggestions are saved as pending review records and do not alter the source database.
-3. A reviewer signs in with the admin token and records a decision, note, and reviewer-entered name.
-4. A user can request a fact sheet for a disease. The generator combines database context, available organization information, AI-generated content, a selected template, and local images to create a PDF.
-5. Generated PDFs and version metadata are stored separately from the source database. A reviewer can mark a generated version as human-reviewed.
+## How it works
 
-## Architecture
+1. The web application serves the database viewer and reads disease records from the source SQLite database.
+2. A visitor can submit a proposed correction. The app records it as a pending suggestion in a separate review store.
+3. An administrator opens the protected review queue and records a decision, reviewer name, and optional note. Accepted suggestions remain suggestions; database changes must be applied separately.
+4. A user can request a fact sheet for a disease. The generator gathers relevant disease context and, where available, organization-page text; an AI service supplies content and design choices.
+5. The renderer combines that content with a PDF layout and local illustrations, then saves the PDF and version metadata in the fact-sheet store.
+6. A reviewer can mark a particular generated version as human-reviewed. This records a review status; it does not verify reviewer identity or certify medical accuracy.
 
-| File or directory | Purpose |
+## Repository structure
+
+| Path | Purpose |
 | --- | --- |
-| `webapp.py` | HTTP server, database viewer integration, review API and queue, fact-sheet viewer, generation jobs, and PDF delivery |
-| `main.py` | AI-assisted content generation, template selection, and deterministic PDF rendering |
-| `scrape.py` | Fetches and extracts readable text from organization source pages |
-| `templates/` | PDF layouts used by the renderer |
-| `images/` | Local illustrations available to the generator |
-| `alliance_data.csv` | Input data used by the standalone generator command |
-| `test_layout.py` | Deterministic PDF renderer tests |
-| `share_v0/` | Expected location for the source database and database-viewer HTML; large working data files are not committed |
-| `fact_sheets/` | Runtime review store, generated PDFs, and local admin-token file; runtime data is excluded from Git |
-| `Dockerfile`, `compose.yaml` | Single-server container setup |
-
-The web server uses Python's standard-library `ThreadingHTTPServer`. The source disease database is opened read-only. Review suggestions, sheet-version metadata, and generated PDFs are kept in separate writable storage.
+| `webapp.py` | Web server, disease viewer integration, suggestion review API, fact-sheet workflow, and PDF delivery |
+| `main.py` | AI-assisted fact-sheet content and design generation, template selection, PDF rendering, and standalone generator command |
+| `scrape.py` | Retrieves and extracts readable text from organization source pages |
+| `templates/` | PDF layouts used by the generator |
+| `images/` | Local illustrations available to generated sheets |
+| `alliance_data.csv` | Input records used by the standalone generator command |
+| `share_v0/` | Expected location for the source SQLite database and HTML viewer; large data files are not committed |
+| `fact_sheets/` | Runtime store for review metadata, generated PDFs, and the local admin-token file; excluded from Git |
+| `test_layout.py` | Deterministic tests for PDF rendering and layout behavior |
+| `Dockerfile`, `compose.yaml` | Single-container deployment configuration |
+| `Caddyfile.example` | Example reverse-proxy configuration for remote access |
 
 ## Requirements
 
 - Python 3.10 or newer
-- Packages listed in `requirements.txt`: `pdfrw`, `Pillow`, and `reportlab`
-- A compatible AI service and API key for fact-sheet generation
-- The source disease database and database-viewer HTML files
+- Packages listed in `requirements.txt` (`pdfrw`, `Pillow`, and `reportlab`)
+- The source SQLite database and its HTML viewer
+- A compatible AI service and API key to generate fact sheets
 
-The repository includes generator code, templates, and image assets. It does not include the large, data-specific files `share_v0/data/rare_disease_db.sqlite` or `share_v0/RareDiseaseDB.html`. Obtain the approved project data separately and place it in `share_v0/`, or set `RDC_DISEASE_DB` and `RDC_DATABASE_HTML` to their locations.
+The repository contains the application code, PDF templates, and image assets. It does not include the large data files `share_v0/data/rare_disease_db.sqlite` and `share_v0/RareDiseaseDB.html`. Obtain the project data separately and place those files in `share_v0/`, or set `RDC_DISEASE_DB` and `RDC_DATABASE_HTML` to their locations.
 
-## Quick start
-
-### Windows PowerShell
-
-```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Add your AI service key to the local `.env` file. Set `RDC_REVIEW_ADMIN_TOKEN` there if you want a fixed token; otherwise, the local server creates and prints one on first startup.
-
-Start the app:
-
-```powershell
-.\.venv\Scripts\python.exe webapp.py
-```
-
-Open `http://127.0.0.1:8001/`. The database viewer contains the review-request form and disease entries with fact-sheet controls. The admin queue is available from Admin sign in.
+## Run locally
 
 ### macOS and Linux
 
@@ -80,76 +61,93 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Add your AI service key to `.env`, then run:
+Add your AI service key to the local `.env` file. To use a fixed review token, set `RDC_REVIEW_ADMIN_TOKEN`; otherwise, the application creates a local token the first time it starts.
+
+Start the web app:
 
 ```sh
 python webapp.py
 ```
 
-## Generate a fact sheet from the command line
+Open <http://127.0.0.1:8001/>. The database viewer provides the disease catalog, suggestion form, and fact-sheet controls. Use **Admin sign in** to open the suggestion review queue.
 
-The web application can generate a sheet from a disease entry. A standalone command is also available:
+### Windows PowerShell
 
 ```powershell
-.\.venv\Scripts\python.exe main.py --row 19
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
 
-The `--row` option is a zero-based row index in `alliance_data.csv` (excluding the header). The command needs the AI service configured and a reachable organization source URL for the selected row.
+Add the AI service key and, if desired, `RDC_REVIEW_ADMIN_TOKEN` to `.env`, then run:
+
+```powershell
+.\.venv\Scripts\python.exe webapp.py
+```
+
+Open <http://127.0.0.1:8001/> in a browser.
+
+## Generate from the command line
+
+The project also supports standalone generation from a row in `alliance_data.csv`:
+
+```sh
+python main.py --row 19
+```
+
+`--row` is a zero-based data-row index, excluding the CSV header. The command needs a configured AI service and a reachable organization source URL for that row.
 
 ## Configuration
 
-The application loads settings from the process environment and the local `.env` file.
+Settings are read from the process environment and, for local development, the `.env` file.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `API_KEY` | None | Required for fact-sheet generation |
+| `API_KEY` | Not set | API key for fact-sheet generation |
 | `AI_SERVER_URL` | `https://ai.hackclub.com/proxy/v1` | OpenAI-compatible AI service endpoint |
-| `AI_TEXT_MODEL` | Generator default | Text-generation model |
+| `AI_TEXT_MODEL` | Generator default | Model used for text generation |
 | `AI_VISION_MODEL` | Generator default | Vision-capable model used for design selection |
-| `AI_TIMEOUT_MS` | `120000` | AI request timeout |
-| `RDC_DISEASE_DB` | `share_v0/data/rare_disease_db.sqlite` | Source SQLite database |
-| `RDC_DATABASE_HTML` | `share_v0/RareDiseaseDB.html` | HTML database viewer |
-| `RDC_FACT_SHEET_STORE` | `fact_sheets/store.sqlite` | Review and generated-version metadata |
-| `RDC_PDF_ROOT` | `fact_sheets/generated` | Generated PDF directory |
-| `RDC_REVIEW_TOKEN_FILE` | `fact_sheets/.review_admin_token` | Local admin-token file |
-| `RDC_REVIEW_ADMIN_TOKEN` | Generated locally when unset | Admin token; required for production binding |
-| `RDC_HOST` | `127.0.0.1` | Server bind address |
-| `RDC_PORT` | `8001` | Server port |
+| `AI_TIMEOUT_MS` | `120000` | AI request timeout in milliseconds |
+| `RDC_DISEASE_DB` | `share_v0/data/rare_disease_db.sqlite` | Source SQLite database path |
+| `RDC_DATABASE_HTML` | `share_v0/RareDiseaseDB.html` | HTML database viewer path |
+| `RDC_FACT_SHEET_STORE` | `fact_sheets/store.sqlite` | SQLite store for suggestions and fact-sheet version metadata |
+| `RDC_PDF_ROOT` | `fact_sheets/generated` | Directory for generated PDFs |
+| `RDC_REVIEW_TOKEN_FILE` | `fact_sheets/.review_admin_token` | File used to persist the local admin token |
+| `RDC_REVIEW_ADMIN_TOKEN` | Generated locally when unset | Admin token for the protected suggestion-review queue |
+| `RDC_HOST` | `127.0.0.1` | Web server bind address |
+| `RDC_PORT` | `8001` | Web server port |
 | `RDC_ENV` | `development` | Set to `production` to enable production binding checks |
 | `RDC_TRUSTED_PROXY` | Empty | Trusted proxy addresses for forwarded client IPs |
 
-Keep `.env` private and out of Git. For non-localhost binding, use `RDC_ENV=production` and configure an admin token of at least 32 characters. See `compose.yaml` for the single-server container configuration.
+Keep `.env` private and out of Git. For non-localhost binding, set `RDC_ENV=production` and configure a review admin token of at least 32 characters. Use HTTPS through a reverse proxy for remote access.
 
-## Data and output
+## Data and review storage
 
-- The app reads the source disease database without modifying it.
-- Review suggestions and decisions are stored in `fact_sheets/store.sqlite`.
-- Fact-sheet version metadata is stored in the same companion database.
-- Generated PDFs are written under `fact_sheets/generated/`.
-- Keep the SQLite database and output directory on persistent writable storage and back them up.
-- The review queue and fact-sheet history are separate from the source disease data.
+- The source disease database is opened read-only by the web app.
+- Suggested corrections, their review decisions, and fact-sheet version metadata are stored in the companion SQLite database configured by `RDC_FACT_SHEET_STORE`.
+- Generated PDFs are written beneath `RDC_PDF_ROOT`.
+- The source disease data is separate from this writable review and output storage. Back up the companion database and generated PDF directory to preserve suggestions, decisions, and sheet history.
+- Fact sheets contain AI-generated medical information. Have a qualified human check a sheet before sharing it; the review flag is a record of status, not a clinical validation.
 
-Generated medical information should be checked by a qualified human before it is shared. The app tracks human-review status for each generated sheet; this does not verify the reviewer's identity or certify the content.
+## Run with Docker Compose
 
-## Running with Docker Compose
+The Compose configuration runs a single application container, binds the published port to host loopback (`127.0.0.1:8001`), mounts `share_v0/` read-only, and persists the review store and generated PDFs under `fact_sheets/`.
 
-The Compose setup runs the application in one container and binds the published port to host loopback (`127.0.0.1:8001`). It mounts `share_v0/` read-only and persists review data and generated PDFs under `fact_sheets/`.
-
-Configure `.env`, then run:
+Configure `.env`, make sure the source database and viewer files are present, then start the service:
 
 ```sh
 docker compose up -d --build
 docker compose logs -f compendium
 ```
 
-Place an HTTPS reverse proxy in front of the local service for remote access. Do not expose the application port directly to the public internet. See `Caddyfile.example` for a starter Caddy configuration.
+For remote access, place an HTTPS reverse proxy in front of the local service instead of exposing the application port directly. `Caddyfile.example` provides a starting point for Caddy.
 
 ## Tests
 
-Run deterministic renderer tests without calling the AI service:
+Run the deterministic renderer tests without calling the AI service:
 
-```powershell
-python -m unittest discover -s . -p "test_*.py" -v
+```sh
+python -m unittest discover -s . -p 'test_*.py' -v
 ```
 
 The tests cover template rendering, image placement, long-word wrapping, and rejection of content that cannot fit safely.
