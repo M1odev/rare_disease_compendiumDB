@@ -148,7 +148,7 @@ class AuditHTTPTests(unittest.TestCase):
     def test_home_page_and_health_check_are_available(self) -> None:
         status, page = self.request("/")
         self.assertEqual(status, 200)
-        self.assertIn("Suggest a database correction", page)
+        self.assertIn("Submit a review", page)
         status, health = self.request("/healthz")
         self.assertEqual(status, 200)
         self.assertEqual(health["status"], "ok")

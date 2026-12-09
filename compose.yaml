@@ -1,0 +1,18 @@
+services:
+  compendium:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RDC_ENV: production
+      RDC_HOST: 0.0.0.0
+      RDC_PORT: 8001
+      RDC_REVIEW_STORE: /data/review.sqlite
+      RDC_REVIEW_TOKEN_FILE: /data/.review_admin_token
+    volumes:
+      - review_data:/data
+    ports:
+      - "127.0.0.1:8001:8001"
+
+volumes:
+  review_data:
